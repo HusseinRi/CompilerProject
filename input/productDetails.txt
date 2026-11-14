@@ -1,0 +1,15 @@
+@Controller
+public class ProductController {
+
+    @GetMapping("/products/{id}")
+    public String showProductDetails(
+            @PathVariable Long id,
+            Model model) {
+
+        Product product = productService.findById(id);
+
+        model.addAttribute("product", product);
+
+        return "product-details";
+    }
+}

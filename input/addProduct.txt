@@ -1,0 +1,11 @@
+@Controller
+public class ProductController {
+
+    @PostMapping("/products")
+    public String addProduct(Model model) {
+        Product product = new Product();
+        product.setName("Laptop");
+        product.setPrice(1200);
+        return "product-details";
+    }
+}

@@ -1,0 +1,16 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Products</title>
+</head>
+<body>
+    <h1>Our Products</h1>
+
+    <div th:each="product : ${products}">
+        <h2 th:text="${product.name}">Product Name</h2>
+        <p th:text="${product.price}">0</p>
+        <img th:src="${product.image}" />
+    </div>
+</body>
+</html>
