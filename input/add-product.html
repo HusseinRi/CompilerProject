@@ -1,20 +1,22 @@
-
 <!DOCTYPE html>
-<html>
+<html xmlns:th="http://www.thymeleaf.org">
 <body>
-    <h1>Add Product</h1>
+<h1>Add Product</h1>
 
-    <form th:action="@{/products}" th:object="${product}" method="post">
-        <label>Name</label>
-        <input type="text" th:field="*{name}" />
+<form th:action="@{/products}" th:object="${product}" method="post">
+    <label>Name</label>
+    <input type="text" th:field="*{name}" />
 
-        <label>Price</label>
-        <input type="number" th:field="*{price}" />
+    <label>Price</label>
+    <input type="number" th:field="*{price}" />
 
-        <label>Image</label>
-        <input type="text" th:field="*{image}" />
+    <label>Image</label>
+    <input type="text" th:field="*{image}" />
 
-        <button type="submit">Save</button>
-    </form>
+    <label>Details</label>
+    <input type="text" th:field="*{details}" />
+
+    <button type="submit">Save</button>
+</form>
 </body>
 </html>

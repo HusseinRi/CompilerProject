@@ -1,10 +1,16 @@
+@Entity
+public class Product {
 
-@Controller
-public class ProductController {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-    @GetMapping("/products")
-    public String showProducts(Model model) {
-        model.addAttribute("products", products);
-        return "products";
-    }
+    private String image;
+
+    @Column(nullable = false)
+    private String name;
+
+    private double price;
+
+    private String details;
 }

@@ -5,8 +5,12 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    private String image;
+
     @Column(nullable = false)
     private String name;
 
     private double price;
+
+    private String details;
 }

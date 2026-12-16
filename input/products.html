@@ -1,16 +1,16 @@
-
 <!DOCTYPE html>
-<html>
+<html xmlns:th="http://www.thymeleaf.org">
 <head>
     <title>Products</title>
 </head>
 <body>
-    <h1>Our Products</h1>
+<h1>Our Products</h1>
 
-    <div th:each="product : ${products}">
-        <h2 th:text="${product.name}">Product Name</h2>
-        <p th:text="${product.price}">0</p>
-        <img th:src="${product.image}" />
-    </div>
+<div th:each="product : ${products}">
+    <img th:src="${product.image}" />
+    <h2 th:text="${product.name}">Product Name</h2>
+    <p th:text="${product.price}">0</p>
+    <p th:text="${product.details}">Product Details</p>
+</div>
 </body>
 </html>
