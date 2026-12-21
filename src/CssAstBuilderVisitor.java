@@ -32,7 +32,13 @@ public class CssAstBuilderVisitor extends CSSParserBaseVisitor<CssAstNode> {
             String property = declarationCtx.IDENTIFIER() != null ? declarationCtx.IDENTIFIER().getText().trim() : "";
             String value = "";
             if (declarationCtx.valueList() != null) {
-                value = declarationCtx.valueList().getText().trim();
+                List<String> values = new ArrayList<>();
+
+                for (CSSParser.ValueContext valueCtx : declarationCtx.valueList().value()) {
+                    values.add(valueCtx.getText());
+                }
+
+                value = String.join(" ", values);
             }
             if (declarationCtx.IMPORTANT() != null) {
                 value = value + " " + declarationCtx.IMPORTANT().getText().trim();

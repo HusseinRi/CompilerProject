@@ -1,0 +1,11 @@
+
+{
+    "java.project.sourcePaths": [
+        "src",
+        "gen"
+    ],
+    "java.project.referencedLibraries": [
+        "lib/**/*.jar"
+    ],
+    "java.project.outputPath": "bin"
+}

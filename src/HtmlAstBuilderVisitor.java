@@ -27,8 +27,21 @@ public class HtmlAstBuilderVisitor extends HTMLParserBaseVisitor<HtmlAstNode> {
             String ruleName = child.getClass().getSimpleName();
 
             if (child instanceof TerminalNode term) {
-                if (term.getSymbol().getType() == HTMLLexer.TAG_NAME && tagName.isEmpty()) {
+
+                int tokenType = term.getSymbol().getType();
+
+                if (tokenType == HTMLLexer.TAG_NAME && tagName.isEmpty()) {
                     tagName = term.getText();
+                }
+
+                else if (tokenType == HTMLLexer.TEXT) {
+                    String text = term.getText().trim();
+
+                    if (!text.isEmpty()) {
+                        int textLine = term.getSymbol().getLine();
+
+                        children.add(new HtmlTextNode(textLine, text));
+                    }
                 }
             } else if (ruleName.contains("Attribute")) {
                 HtmlAttributeNode attr = parseAttribute(child, line);
@@ -73,7 +86,8 @@ public class HtmlAstBuilderVisitor extends HTMLParserBaseVisitor<HtmlAstNode> {
 
             } else {
                 int nextLine = (child instanceof ParserRuleContext prc && prc.getStart() != null)
-                        ? prc.getStart().getLine() : defaultLine;
+                        ? prc.getStart().getLine()
+                        : defaultLine;
                 collectNodes(child, children, nextLine, isTopLevel);
             }
         }
@@ -81,7 +95,8 @@ public class HtmlAstBuilderVisitor extends HTMLParserBaseVisitor<HtmlAstNode> {
 
     private HtmlAttributeNode parseAttribute(ParseTree attrTree, int defaultLine) {
         int attrLine = (attrTree instanceof ParserRuleContext prc && prc.getStart() != null)
-                ? prc.getStart().getLine() : defaultLine;
+                ? prc.getStart().getLine()
+                : defaultLine;
 
         List<String> tokens = new ArrayList<>();
         collectTokens(attrTree, tokens);

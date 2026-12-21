@@ -56,7 +56,8 @@ public class SymbolTableBuilder {
 
     // ================= عقد Java =================
 
-    public void addJavaCompilationUnit(SymbolTable table, String fileName, String parentScope, JavaCompilationUnitNode cuNode) {
+    public void addJavaCompilationUnit(SymbolTable table, String fileName, String parentScope,
+            JavaCompilationUnitNode cuNode) {
         if (table == null || cuNode == null) {
             return;
         }
@@ -75,7 +76,8 @@ public class SymbolTableBuilder {
         }
     }
 
-    public void addJavaTypeDeclaration(SymbolTable table, String fileName, String parentScope, JavaTypeDeclNode typeNode) {
+    public void addJavaTypeDeclaration(SymbolTable table, String fileName, String parentScope,
+            JavaTypeDeclNode typeNode) {
         if (table == null || typeNode == null) {
             return;
         }
@@ -132,7 +134,8 @@ public class SymbolTableBuilder {
                 : "";
         String detail = formatAnnotations(methodNode.annotations())
                 + "Return: " + methodNode.returnType()
-                + " | Params: (" + paramsText + ")";
+                + " | Params: " + methodNode.parameters()
+                + " | Body: " + methodNode.body();
 
         table.addSymbol(methodNode.name(), "Method", methodNode.returnType(),
                 resolvedScope, resolvedFile, methodNode.getLineNumber(), detail);

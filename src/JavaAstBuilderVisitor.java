@@ -2,11 +2,17 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.antlr.v4.runtime.CommonTokenStream;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class JavaAstBuilderVisitor extends JavaParserBaseVisitor<JavaAstNode> {
+    private final CommonTokenStream tokens;
+
+    public JavaAstBuilderVisitor(CommonTokenStream tokens) {
+        this.tokens = tokens;
+    }
 
     @Override
     public JavaAstNode visitCompilationUnit(JavaParser.CompilationUnitContext ctx) {
@@ -26,42 +32,191 @@ public class JavaAstBuilderVisitor extends JavaParserBaseVisitor<JavaAstNode> {
             if (child instanceof JavaParser.ClassDeclarationContext classCtx) {
                 String name = extractTypeName(classCtx);
                 int declLine = getDeclLine(classCtx, childLine);
-                List<String> ann = collectAnnotationsForDeclaration(tree, child);
+                List<String> ann = extractAnnotationTexts(classCtx.annotation());
+
                 List<JavaFieldNode> fields = new ArrayList<>();
                 List<JavaMethodNode> methods = new ArrayList<>();
+
                 collectMembers(classCtx, fields, methods, declLine);
-                types.add(new JavaTypeDeclNode(declLine, "class", name, ann, fields, methods));
+
+                types.add(new JavaTypeDeclNode(
+                        declLine, "class", name, ann, fields, methods));
+
             } else if (child instanceof JavaParser.InterfaceDeclarationContext ifaceCtx) {
                 String name = extractTypeName(ifaceCtx);
                 int declLine = getDeclLine(ifaceCtx, childLine);
-                List<String> ann = collectAnnotationsForDeclaration(tree, child);
+                List<String> ann = extractAnnotationTexts(ifaceCtx.annotation());
+
                 List<JavaFieldNode> fields = new ArrayList<>();
                 List<JavaMethodNode> methods = new ArrayList<>();
+
                 collectMembers(ifaceCtx, fields, methods, declLine);
-                types.add(new JavaTypeDeclNode(declLine, "interface", name, ann, fields, methods));
+
+                types.add(new JavaTypeDeclNode(
+                        declLine, "interface", name, ann, fields, methods));
+
             } else {
                 collectTypes(child, types, childLine);
             }
         }
     }
 
-    private void collectMembers(ParseTree tree, List<JavaFieldNode> fields, List<JavaMethodNode> methods, int defaultLine) {
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            ParseTree child = tree.getChild(i);
-            String ruleName = child.getClass().getSimpleName();
-            int memberLine = getLine(child, defaultLine);
+    private List<String> extractAnnotationTexts(
+            List<JavaParser.AnnotationContext> annotations) {
 
-            if (ruleName.contains("FieldDeclaration")) {
-                String formattedField = formatFieldDeclaration(child);
-                List<String> ann = collectAnnotationsForDeclaration(tree, child);
-                fields.add(new JavaFieldNode(memberLine, "field", formattedField, ann));
-            } else if (ruleName.contains("MethodDeclaration") || ruleName.contains("InterfaceMethodDeclaration")) {
-                String methodName = extractMethodName(child);
-                int methodLine = getMethodNameLine(child, memberLine);
-                List<String> ann = collectAnnotationsForDeclaration(tree, child);
-                methods.add(new JavaMethodNode(methodLine, "method", methodName, List.of(), ann));
-            } else {
-                collectMembers(child, fields, methods, memberLine);
+        List<String> result = new ArrayList<>();
+
+        for (JavaParser.AnnotationContext annotation : annotations) {
+            result.add(annotation.getText());
+        }
+
+        return result;
+    }
+
+    private List<String> extractParameters(
+            JavaParser.FormalParametersContext ctx) {
+
+        List<String> parameters = new ArrayList<>();
+
+        if (ctx == null) {
+            return parameters;
+        }
+
+        for (JavaParser.FormalParameterContext parameter : ctx.formalParameter()) {
+
+            String type = parameter.typeType().getText();
+
+            String name = parameter.IDENTIFIER().getText();
+
+            String annotations = String.join(
+                    " ",
+                    extractAnnotationTexts(parameter.annotation()));
+
+            String parameterText = annotations.isEmpty()
+                    ? type + " " + name
+                    : annotations + " " + type + " " + name;
+
+            parameters.add(parameterText);
+        }
+
+        return parameters;
+    }
+
+    private List<String> extractMemberAnnotations(ParseTree declaration) {
+
+        ParseTree parent = declaration.getParent();
+
+        if (parent instanceof JavaParser.ClassMemberContext member) {
+            return extractAnnotationTexts(member.annotation());
+        }
+
+        if (parent instanceof JavaParser.InterfaceMemberContext member) {
+            return extractAnnotationTexts(member.annotation());
+        }
+
+        return new ArrayList<>();
+    }
+
+    private void collectMembers(
+            ParseTree tree,
+            List<JavaFieldNode> fields,
+            List<JavaMethodNode> methods,
+            int defaultLine) {
+
+        for (int i = 0; i < tree.getChildCount(); i++) {
+
+            ParseTree child = tree.getChild(i);
+
+            // Field Declaration
+            if (child instanceof JavaParser.FieldDeclarationContext fieldCtx) {
+
+                String fieldType = fieldCtx.typeType().getText();
+
+                List<String> annotations = extractMemberAnnotations(child);
+
+                for (JavaParser.VariableDeclaratorContext variable : fieldCtx.variableDeclarators()
+                        .variableDeclarator()) {
+
+                    String fieldName = variable.IDENTIFIER().getText();
+
+                    int fieldLine = variable.IDENTIFIER().getSymbol().getLine();
+
+                    fields.add(
+                            new JavaFieldNode(
+                                    fieldLine,
+                                    fieldType,
+                                    fieldName,
+                                    annotations));
+                }
+
+            }
+
+            // Method Declaration
+            else if (child instanceof JavaParser.MethodDeclarationContext methodCtx) {
+
+                String returnType = methodCtx.typeTypeOrVoid().getText();
+
+                String methodName = methodCtx.IDENTIFIER().getText();
+
+                List<String> parameters = extractParameters(methodCtx.formalParameters());
+
+                List<String> annotations = extractMemberAnnotations(child);
+
+                int methodLine = methodCtx.IDENTIFIER().getSymbol().getLine();
+                String body = tokens.getText(
+                        methodCtx.methodBody().getSourceInterval());
+
+                methods.add(
+                        new JavaMethodNode(
+                                methodLine,
+                                returnType,
+                                methodName,
+                                parameters,
+                                annotations,
+                                body));
+
+            }
+
+            // Interface Method Declaration
+            else if (child instanceof JavaParser.InterfaceMethodDeclarationContext methodCtx) {
+
+                String returnType = methodCtx.typeTypeOrVoid().getText();
+
+                String methodName = methodCtx.IDENTIFIER().getText();
+
+                List<String> parameters = extractParameters(methodCtx.formalParameters());
+
+                List<String> annotations = extractMemberAnnotations(child);
+
+                int methodLine = methodCtx.IDENTIFIER().getSymbol().getLine();
+
+                methods.add(
+                        new JavaMethodNode(
+                                methodLine,
+                                returnType,
+                                methodName,
+                                parameters,
+                                annotations));
+
+            }
+
+            // Do not collect members belonging to nested types
+            else if (child instanceof JavaParser.ClassDeclarationContext
+                    || child instanceof JavaParser.InterfaceDeclarationContext) {
+
+                continue;
+
+            }
+
+            // Search inside the remaining parse-tree nodes
+            else {
+
+                collectMembers(
+                        child,
+                        fields,
+                        methods,
+                        getLine(child, defaultLine));
+
             }
         }
     }
@@ -210,7 +365,8 @@ public class JavaAstBuilderVisitor extends JavaParserBaseVisitor<JavaAstNode> {
             ParseTree child = tree.getChild(i);
             if (child.getClass().getSimpleName().contains("Annotation")) {
                 result.add(child.getText());
-            } else if (!(child instanceof ParserRuleContext ctx && ctx.getRuleIndex() == JavaParser.RULE_classDeclaration)) {
+            } else if (!(child instanceof ParserRuleContext ctx
+                    && ctx.getRuleIndex() == JavaParser.RULE_classDeclaration)) {
                 collectAnnotationsRecursive(child, result);
             }
         }
