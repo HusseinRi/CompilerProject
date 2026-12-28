@@ -20,6 +20,90 @@ public class RelationshipAnalyzer {
 
     private final List<RelationshipEntry> relationships = new ArrayList<>();
 
+    // هل القالب الحالي تُرجعه دالة في Controller؟ (يُحدَّث أثناء المرور على
+    // القوالب)
+    private boolean currentTemplateMapped = false;
+
+    // لا توجد معلومات عن الـ Controller إلا إذا كانت القائمة فارغة والقالب غير
+    // مرتبط بأي دالة
+    private boolean noControllerInfo(Map<String, List<SymbolEntry>> vars) {
+        return vars.isEmpty() && !currentTemplateMapped;
+    }
+
+    // مقارنة th:action في النموذج مع نقاط النهاية (@GetMapping/@PostMapping...)
+    // المعلنة في الـ Controller
+    private void checkFormAction(SymbolTable table, SymbolEntry actionEntry, String attrValue,
+            List<String[]> endpoints) {
+        String path = attrValue.trim();
+        if (path.startsWith("@{") && path.endsWith("}")) {
+            path = path.substring(2, path.length() - 1);
+        }
+        int cut = path.indexOf('(');
+        if (cut >= 0) {
+            path = path.substring(0, cut);
+        }
+        cut = path.indexOf('?');
+        if (cut >= 0) {
+            path = path.substring(0, cut);
+        }
+        path = path.trim();
+        if (path.isEmpty()) {
+            return;
+        }
+
+        // طريقة الإرسال من سمة method في نفس العنصر (الافتراضي في HTML هو GET)
+        String formMethod = "GET";
+        for (SymbolEntry e : table.getAllSymbols()) {
+            if ("HtmlAttribute".equalsIgnoreCase(e.getKind()) && "method".equalsIgnoreCase(e.getName())
+                    && java.util.Objects.equals(e.getFileName(), actionEntry.getFileName())
+                    && java.util.Objects.equals(e.getScope(), actionEntry.getScope())) {
+                formMethod = removeSurroundingQuotes(e.getDataType()).toUpperCase();
+            }
+        }
+
+        String status;
+        String info;
+        if (endpoints.isEmpty()) {
+            status = "UNVERIFIED_ENDPOINT";
+            info = "No controller endpoints available to verify form action '" + path + "'";
+        } else {
+            boolean pathFound = false;
+            boolean fullMatch = false;
+            String declaredMethods = "";
+            for (String[] ep : endpoints) {
+                String regex = ep[1].replaceAll("\\{[^/}]+}", "[^/]+");
+                if (path.matches(regex)) {
+                    pathFound = true;
+                    declaredMethods += (declaredMethods.isEmpty() ? "" : ", ") + ep[0];
+                    String epMethod = ep[0].replace("Mapping", "").toUpperCase();
+                    if (epMethod.equals("REQUEST") || epMethod.equals(formMethod)) {
+                        fullMatch = true;
+                    }
+                }
+            }
+            if (fullMatch) {
+                status = "MATCHED";
+                info = "Form " + formMethod + " '" + path + "' matches a controller endpoint";
+            } else if (pathFound) {
+                status = "METHOD_MISMATCH";
+                info = "Form submits " + formMethod + " to '" + path + "' but the controller declares only: "
+                        + declaredMethods;
+            } else {
+                status = "MISSING_ENDPOINT";
+                info = "No controller endpoint is mapped to form action '" + path + "'";
+            }
+        }
+
+        relationships.add(new RelationshipEntry(
+                actionEntry.getFileName() + " [" + actionEntry.getScope() + "]",
+                formMethod + " " + path,
+                "FORM_ACTION_TO_ENDPOINT",
+                actionEntry.getFileName(),
+                actionEntry.getLineNumber(),
+                status,
+                info));
+    }
+
     private String removeSurroundingQuotes(String value) {
         if (value == null) {
             return "";
@@ -45,6 +129,7 @@ public class RelationshipAnalyzer {
             Set<String> availableTemplates,
             Map<String, Set<String>> modelFieldsByType) {
         relationships.clear();
+        currentTemplateMapped = false;
         if (symbolTable == null) {
             return Collections.emptyList();
         }
@@ -84,6 +169,10 @@ public class RelationshipAnalyzer {
         }
 
         Map<String, List<SymbolEntry>> providedModelVars = new LinkedHashMap<>();
+        // المتغيرات التي تمررها كل دالة إلى القالب الذي ترجعه (لكل قالب على حدة)
+        Map<String, Map<String, List<SymbolEntry>>> templateModelVars = new LinkedHashMap<>();
+        // نقاط النهاية المعلنة في الـ Controller: {HTTP method, path}
+        List<String[]> endpoints = new ArrayList<>();
 
         for (SymbolEntry method : methods) {
             String detail = method.getDetail() != null ? method.getDetail() : "";
@@ -95,6 +184,7 @@ public class RelationshipAnalyzer {
                 httpMethod = mappingMatcher.group(1);
                 String rawPath = mappingMatcher.group(2);
                 endpointPath = cleanMappingPath(rawPath);
+                endpoints.add(new String[] { httpMethod, endpointPath });
             }
 
             String viewName = extractViewName(detail);
@@ -147,8 +237,17 @@ public class RelationshipAnalyzer {
                         info));
             }
 
+            if (viewName != null && !viewName.isBlank() && !viewName.startsWith("redirect:")) {
+                // سجّل أن هذا القالب تُرجعه دالة ما، حتى لو لم تمرر أي متغير
+                templateModelVars.computeIfAbsent(normalizeTemplateName(viewName), k -> new LinkedHashMap<>());
+            }
+
             for (String varName : extractModelAttributeNames(detail)) {
                 providedModelVars.computeIfAbsent(varName, ignored -> new ArrayList<>()).add(method);
+                if (viewName != null && !viewName.isBlank() && !viewName.startsWith("redirect:")) {
+                    templateModelVars.get(normalizeTemplateName(viewName))
+                            .computeIfAbsent(varName, ignored -> new ArrayList<>()).add(method);
+                }
                 relationships.add(new RelationshipEntry(
                         method.getScope() + "." + method.getName() + "()",
                         "${" + varName + "}",
@@ -189,15 +288,32 @@ public class RelationshipAnalyzer {
 
         Map<String, String> loopItemToCollection = new LinkedHashMap<>();
         String activeFormObject = null;
+        String lastFile = null;
+        Map<String, List<SymbolEntry>> scopedVars = providedModelVars;
 
         for (SymbolEntry entry : symbolTable.getAllSymbols()) {
             String kind = entry.getKind() != null ? entry.getKind() : "";
+
+            // عند الانتقال إلى ملف جديد: صفّر حالة الملف السابق واختر المتغيرات الخاصة بهذا
+            // القالب فقط
+            if (!java.util.Objects.equals(lastFile, entry.getFileName())) {
+                lastFile = entry.getFileName();
+                loopItemToCollection.clear();
+                activeFormObject = null;
+                String key = lastFile == null ? "" : normalizeTemplateName(lastFile);
+                // قالب تُرجعه دالة في Controller => نستخدم متغيراته فقط. غير ذلك => السلوك
+                // القديم (كل المتغيرات)
+                scopedVars = templateModelVars.containsKey(key) ? templateModelVars.get(key) : providedModelVars;
+                currentTemplateMapped = templateModelVars.containsKey(key);
+            }
 
             if ("ThymeleafAttribute".equalsIgnoreCase(kind)) {
                 String attrName = entry.getName();
                 String attrValue = entry.getDataType() != null ? entry.getDataType() : "";
                 attrValue = removeSurroundingQuotes(attrValue);
-                if ("th:each".equalsIgnoreCase(attrName)) {
+                if ("th:action".equalsIgnoreCase(attrName)) {
+                    checkFormAction(symbolTable, entry, attrValue, endpoints);
+                } else if ("th:each".equalsIgnoreCase(attrName)) {
                     Matcher eachMatcher = EACH_PATTERN.matcher(attrValue);
                     if (eachMatcher.find()) {
                         String itemVar = eachMatcher.group(1).trim();
@@ -206,8 +322,8 @@ public class RelationshipAnalyzer {
 
                         if (collectionRoot != null && !collectionRoot.isBlank()) {
                             loopItemToCollection.put(itemVar, collectionRoot);
-                            boolean provided = providedModelVars.containsKey(collectionRoot);
-                            String status = providedModelVars.isEmpty()
+                            boolean provided = scopedVars.containsKey(collectionRoot);
+                            String status = noControllerInfo(scopedVars)
                                     ? "UNVERIFIED_MODEL"
                                     : (provided ? "MATCHED" : "MISSING_MODEL_ATTR");
 
@@ -226,8 +342,8 @@ public class RelationshipAnalyzer {
                     String objRoot = extractRootIdentifier(stripExpressionWrappers(attrValue));
                     if (objRoot != null && !objRoot.isBlank()) {
                         activeFormObject = objRoot;
-                        boolean provided = providedModelVars.containsKey(objRoot);
-                        String status = providedModelVars.isEmpty()
+                        boolean provided = scopedVars.containsKey(objRoot);
+                        String status = noControllerInfo(scopedVars)
                                 ? "UNVERIFIED_MODEL"
                                 : (provided ? "MATCHED" : "MISSING_MODEL_ATTR");
 
@@ -275,7 +391,7 @@ public class RelationshipAnalyzer {
                         attrName + "=\"" + attrValue + "\"",
                         attrValue,
                         entry,
-                        providedModelVars,
+                        scopedVars,
                         loopItemToCollection,
                         mergedModelFields,
                         activeFormObject);
@@ -286,7 +402,7 @@ public class RelationshipAnalyzer {
                             entry.getName(),
                             textContent,
                             entry,
-                            providedModelVars,
+                            scopedVars,
                             loopItemToCollection,
                             mergedModelFields,
                             activeFormObject);
@@ -439,7 +555,7 @@ public class RelationshipAnalyzer {
             String status;
             if (isKnownFromController) {
                 status = "MATCHED";
-            } else if (providedModelVars.isEmpty()) {
+            } else if (noControllerInfo(providedModelVars)) {
                 status = "UNVERIFIED_MODEL";
             } else {
                 status = "MISSING_MODEL_ATTR";
@@ -590,7 +706,10 @@ public class RelationshipAnalyzer {
                 cleaned = cleaned.substring(eqIdx + 1).trim();
             }
         }
-        cleaned = cleaned.replace("\"", "").replace("{", "").replace("}", "").trim();
+        cleaned = cleaned.replace("\"", "").trim();
+        if (cleaned.startsWith("{") && cleaned.endsWith("}")) {
+            cleaned = cleaned.substring(1, cleaned.length() - 1).trim();
+        }
         if (cleaned.isBlank()) {
             return "/";
         }
