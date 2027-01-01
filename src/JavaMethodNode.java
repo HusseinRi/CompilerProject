@@ -60,6 +60,6 @@ public class JavaMethodNode extends JavaAstNode {
 
     @Override
     public String summary() {
-        return name + "()";
+        return returnType + " " + name + "(" + String.join(", ", parameters) + ")";
     }
 }

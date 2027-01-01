@@ -163,8 +163,11 @@ public class JavaAstBuilderVisitor extends JavaParserBaseVisitor<JavaAstNode> {
                 List<String> annotations = extractMemberAnnotations(child);
 
                 int methodLine = methodCtx.IDENTIFIER().getSymbol().getLine();
-                String body = tokens.getText(
-                        methodCtx.methodBody().getSourceInterval());
+                // Preserve token boundaries in the stored body (Product product != Productproduct).
+                String body = tokens.getTokenSource().getInputStream().getText(
+                        org.antlr.v4.runtime.misc.Interval.of(
+                                methodCtx.methodBody().getStart().getStartIndex(),
+                                methodCtx.methodBody().getStop().getStopIndex()));
 
                 methods.add(
                         new JavaMethodNode(

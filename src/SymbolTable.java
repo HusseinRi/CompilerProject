@@ -69,9 +69,6 @@ public class SymbolTable {
     public boolean updateDetail(String name, String scope, String newDetail) {
         SymbolEntry entry = lookupInScope(name, scope);
         if (entry == null) {
-            entry = lookup(name);
-        }
-        if (entry == null) {
             return false;
         }
         entry.setDetail(newDetail);

@@ -1,4 +1,4 @@
-// Generated from C:/CompilerProject/grammar/HTMLParser.g4 by ANTLR 4.13.2
+// Generated from grammar/HTMLParser.g4 by ANTLR 4.13.2
 import org.antlr.v4.runtime.tree.ParseTreeVisitor;
 
 /**

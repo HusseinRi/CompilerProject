@@ -90,8 +90,11 @@ public class SymbolTableBuilder {
                 + " | Fields: " + (typeNode.fields() != null ? typeNode.fields().size() : 0)
                 + " | Methods: " + (typeNode.methods() != null ? typeNode.methods().size() : 0);
 
-        table.addSymbol(typeNode.name(), "TypeDeclaration (" + typeNode.kind() + ")", typeNode.kind(),
-                resolvedParentScope, resolvedFile, typeNode.getLineNumber(), detail);
+        if (!table.addSymbol(typeNode.name(), "TypeDeclaration (" + typeNode.kind() + ")", typeNode.kind(),
+                resolvedParentScope, resolvedFile, typeNode.getLineNumber(), detail)) {
+            throw new IllegalArgumentException("Duplicate type in supported scope: " + resolvedParentScope + "."
+                    + typeNode.name() + " (package namespaces are not resolved)");
+        }
 
         if (typeNode.fields() != null) {
             for (JavaFieldNode field : typeNode.fields()) {
@@ -114,8 +117,10 @@ public class SymbolTableBuilder {
         String resolvedScope = (scope != null && !scope.isBlank()) ? scope : "GLOBAL";
         String detail = formatAnnotations(fieldNode.annotations()) + "Field declaration: " + fieldNode.summary();
 
-        table.addSymbol(fieldNode.name(), "Field", fieldNode.type(),
-                resolvedScope, resolvedFile, fieldNode.getLineNumber(), detail);
+        if (!table.addSymbol(fieldNode.name(), "Field", fieldNode.type(),
+                resolvedScope, resolvedFile, fieldNode.getLineNumber(), detail)) {
+            throw new IllegalArgumentException("Duplicate field: " + resolvedScope + "." + fieldNode.name());
+        }
     }
 
     public void addJavaMethod(SymbolTable table, String classScope, JavaMethodNode methodNode) {
@@ -129,16 +134,15 @@ public class SymbolTableBuilder {
         String resolvedFile = (fileName != null && !fileName.isBlank()) ? fileName : "JavaFile.java";
         String resolvedScope = (classScope != null && !classScope.isBlank()) ? classScope : "JavaClass";
 
-        String paramsText = (methodNode.parameters() != null && !methodNode.parameters().isEmpty())
-                ? String.join(", ", methodNode.parameters())
-                : "";
         String detail = formatAnnotations(methodNode.annotations())
                 + "Return: " + methodNode.returnType()
                 + " | Params: " + methodNode.parameters()
                 + " | Body: " + methodNode.body();
 
-        table.addSymbol(methodNode.name(), "Method", methodNode.returnType(),
-                resolvedScope, resolvedFile, methodNode.getLineNumber(), detail);
+        if (!table.addSymbol(methodNode.name(), "Method", methodNode.returnType(),
+                resolvedScope, resolvedFile, methodNode.getLineNumber(), detail)) {
+            throw new IllegalArgumentException("Duplicate method name in supported scope: " + methodNode.name());
+        }
     }
 
     // ================= عقد HTML و Thymeleaf =================
@@ -188,7 +192,8 @@ public class SymbolTableBuilder {
         table.addSymbol(elementName, "HtmlElement", elementNode.tagName(),
                 resolvedScope, resolvedFile, elementNode.getLineNumber(), detail, true);
 
-        String childScope = resolvedScope + ".<" + elementNode.tagName() + ">";
+        // The table index distinguishes siblings, including elements on the same line.
+        String childScope = resolvedScope + ".<" + elementNode.tagName() + ">#" + table.size();
 
         if (elementNode.attributes() != null) {
             for (HtmlAttributeNode attr : elementNode.attributes()) {

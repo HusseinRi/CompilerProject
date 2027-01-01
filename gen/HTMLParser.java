@@ -1,4 +1,4 @@
-// Generated from C:/CompilerProject/grammar/HTMLParser.g4 by ANTLR 4.13.2
+// Generated from grammar/HTMLParser.g4 by ANTLR 4.13.2
 import org.antlr.v4.runtime.atn.*;
 import org.antlr.v4.runtime.dfa.DFA;
 import org.antlr.v4.runtime.*;
@@ -16,9 +16,9 @@ public class HTMLParser extends Parser {
 	protected static final PredictionContextCache _sharedContextCache =
 		new PredictionContextCache();
 	public static final int
-		DOCTYPE=1, TAG_END_OPEN=2, TAG_OPEN=3, TEXT=4, TAG_NAME=5, TAG_NAME_WS=6, 
-		TAG_SLASH=7, TAG_CLOSE=8, EQUALS=9, TH_ATTRIBUTE=10, ATTRIBUTE_NAME=11, 
-		STRING=12, TAG_ATTR_WS=13;
+		HTML_COMMENT=1, DOCTYPE=2, TAG_END_OPEN=3, TAG_OPEN=4, TEXT=5, TAG_NAME=6, 
+		TAG_NAME_WS=7, TAG_SLASH=8, TAG_CLOSE=9, EQUALS=10, TH_ATTRIBUTE=11, ATTRIBUTE_NAME=12, 
+		STRING=13, TAG_ATTR_WS=14;
 	public static final int
 		RULE_document = 0, RULE_element = 1, RULE_attribute = 2, RULE_thymeleafAttribute = 3, 
 		RULE_htmlAttribute = 4;
@@ -31,15 +31,15 @@ public class HTMLParser extends Parser {
 
 	private static String[] makeLiteralNames() {
 		return new String[] {
-			null, null, "'</'", "'<'", null, null, null, "'/'", "'>'", "'='"
+			null, null, null, "'</'", "'<'", null, null, null, "'/'", "'>'", "'='"
 		};
 	}
 	private static final String[] _LITERAL_NAMES = makeLiteralNames();
 	private static String[] makeSymbolicNames() {
 		return new String[] {
-			null, "DOCTYPE", "TAG_END_OPEN", "TAG_OPEN", "TEXT", "TAG_NAME", "TAG_NAME_WS", 
-			"TAG_SLASH", "TAG_CLOSE", "EQUALS", "TH_ATTRIBUTE", "ATTRIBUTE_NAME", 
-			"STRING", "TAG_ATTR_WS"
+			null, "HTML_COMMENT", "DOCTYPE", "TAG_END_OPEN", "TAG_OPEN", "TEXT", 
+			"TAG_NAME", "TAG_NAME_WS", "TAG_SLASH", "TAG_CLOSE", "EQUALS", "TH_ATTRIBUTE", 
+			"ATTRIBUTE_NAME", "STRING", "TAG_ATTR_WS"
 		};
 	}
 	private static final String[] _SYMBOLIC_NAMES = makeSymbolicNames();
@@ -139,7 +139,7 @@ public class HTMLParser extends Parser {
 			setState(15);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
-			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 26L) != 0)) {
+			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 52L) != 0)) {
 				{
 				setState(13);
 				_errHandler.sync(this);
@@ -187,16 +187,18 @@ public class HTMLParser extends Parser {
 
 	@SuppressWarnings("CheckReturnValue")
 	public static class ElementContext extends ParserRuleContext {
+		public Token opening;
+		public Token closing;
 		public TerminalNode TAG_OPEN() { return getToken(HTMLParser.TAG_OPEN, 0); }
-		public List<TerminalNode> TAG_NAME() { return getTokens(HTMLParser.TAG_NAME); }
-		public TerminalNode TAG_NAME(int i) {
-			return getToken(HTMLParser.TAG_NAME, i);
-		}
 		public List<TerminalNode> TAG_CLOSE() { return getTokens(HTMLParser.TAG_CLOSE); }
 		public TerminalNode TAG_CLOSE(int i) {
 			return getToken(HTMLParser.TAG_CLOSE, i);
 		}
 		public TerminalNode TAG_END_OPEN() { return getToken(HTMLParser.TAG_END_OPEN, 0); }
+		public List<TerminalNode> TAG_NAME() { return getTokens(HTMLParser.TAG_NAME); }
+		public TerminalNode TAG_NAME(int i) {
+			return getToken(HTMLParser.TAG_NAME, i);
+		}
 		public List<AttributeContext> attribute() {
 			return getRuleContexts(AttributeContext.class);
 		}
@@ -238,7 +240,7 @@ public class HTMLParser extends Parser {
 		enterRule(_localctx, 2, RULE_element);
 		int _la;
 		try {
-			setState(49);
+			setState(50);
 			_errHandler.sync(this);
 			switch ( getInterpreter().adaptivePredict(_input,6,_ctx) ) {
 			case 1:
@@ -247,7 +249,7 @@ public class HTMLParser extends Parser {
 				setState(20);
 				match(TAG_OPEN);
 				setState(21);
-				match(TAG_NAME);
+				((ElementContext)_localctx).opening = match(TAG_NAME);
 				setState(25);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
@@ -295,35 +297,37 @@ public class HTMLParser extends Parser {
 				setState(36);
 				match(TAG_END_OPEN);
 				setState(37);
-				match(TAG_NAME);
+				((ElementContext)_localctx).closing = match(TAG_NAME);
 				setState(38);
 				match(TAG_CLOSE);
+				setState(39);
+				if (!((((ElementContext)_localctx).opening!=null?((ElementContext)_localctx).opening.getText():null).equalsIgnoreCase((((ElementContext)_localctx).closing!=null?((ElementContext)_localctx).closing.getText():null)))) throw new FailedPredicateException(this, "$opening.text.equalsIgnoreCase($closing.text)");
 				}
 				break;
 			case 2:
 				enterOuterAlt(_localctx, 2);
 				{
-				setState(39);
-				match(TAG_OPEN);
 				setState(40);
+				match(TAG_OPEN);
+				setState(41);
 				match(TAG_NAME);
-				setState(44);
+				setState(45);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 				while (_la==TH_ATTRIBUTE || _la==ATTRIBUTE_NAME) {
 					{
 					{
-					setState(41);
+					setState(42);
 					attribute();
 					}
 					}
-					setState(46);
+					setState(47);
 					_errHandler.sync(this);
 					_la = _input.LA(1);
 				}
-				setState(47);
-				match(TAG_SLASH);
 				setState(48);
+				match(TAG_SLASH);
+				setState(49);
 				match(TAG_CLOSE);
 				}
 				break;
@@ -371,20 +375,20 @@ public class HTMLParser extends Parser {
 		AttributeContext _localctx = new AttributeContext(_ctx, getState());
 		enterRule(_localctx, 4, RULE_attribute);
 		try {
-			setState(53);
+			setState(54);
 			_errHandler.sync(this);
 			switch (_input.LA(1)) {
 			case TH_ATTRIBUTE:
 				enterOuterAlt(_localctx, 1);
 				{
-				setState(51);
+				setState(52);
 				thymeleafAttribute();
 				}
 				break;
 			case ATTRIBUTE_NAME:
 				enterOuterAlt(_localctx, 2);
 				{
-				setState(52);
+				setState(53);
 				htmlAttribute();
 				}
 				break;
@@ -434,16 +438,16 @@ public class HTMLParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(55);
+			setState(56);
 			match(TH_ATTRIBUTE);
-			setState(58);
+			setState(59);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			if (_la==EQUALS) {
 				{
-				setState(56);
-				match(EQUALS);
 				setState(57);
+				match(EQUALS);
+				setState(58);
 				match(STRING);
 				}
 			}
@@ -492,16 +496,16 @@ public class HTMLParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(60);
+			setState(61);
 			match(ATTRIBUTE_NAME);
-			setState(63);
+			setState(64);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			if (_la==EQUALS) {
 				{
-				setState(61);
-				match(EQUALS);
 				setState(62);
+				match(EQUALS);
+				setState(63);
 				match(STRING);
 				}
 			}
@@ -519,49 +523,64 @@ public class HTMLParser extends Parser {
 		return _localctx;
 	}
 
+	public boolean sempred(RuleContext _localctx, int ruleIndex, int predIndex) {
+		switch (ruleIndex) {
+		case 1:
+			return element_sempred((ElementContext)_localctx, predIndex);
+		}
+		return true;
+	}
+	private boolean element_sempred(ElementContext _localctx, int predIndex) {
+		switch (predIndex) {
+		case 0:
+			return (((ElementContext)_localctx).opening!=null?((ElementContext)_localctx).opening.getText():null).equalsIgnoreCase((((ElementContext)_localctx).closing!=null?((ElementContext)_localctx).closing.getText():null));
+		}
+		return true;
+	}
+
 	public static final String _serializedATN =
-		"\u0004\u0001\rB\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002"+
+		"\u0004\u0001\u000eC\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002"+
 		"\u0002\u0007\u0002\u0002\u0003\u0007\u0003\u0002\u0004\u0007\u0004\u0001"+
 		"\u0000\u0001\u0000\u0001\u0000\u0005\u0000\u000e\b\u0000\n\u0000\f\u0000"+
 		"\u0011\t\u0000\u0001\u0000\u0001\u0000\u0001\u0001\u0001\u0001\u0001\u0001"+
 		"\u0005\u0001\u0018\b\u0001\n\u0001\f\u0001\u001b\t\u0001\u0001\u0001\u0001"+
 		"\u0001\u0001\u0001\u0005\u0001 \b\u0001\n\u0001\f\u0001#\t\u0001\u0001"+
-		"\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0005"+
-		"\u0001+\b\u0001\n\u0001\f\u0001.\t\u0001\u0001\u0001\u0001\u0001\u0003"+
-		"\u00012\b\u0001\u0001\u0002\u0001\u0002\u0003\u00026\b\u0002\u0001\u0003"+
-		"\u0001\u0003\u0001\u0003\u0003\u0003;\b\u0003\u0001\u0004\u0001\u0004"+
-		"\u0001\u0004\u0003\u0004@\b\u0004\u0001\u0004\u0000\u0000\u0005\u0000"+
-		"\u0002\u0004\u0006\b\u0000\u0000G\u0000\u000f\u0001\u0000\u0000\u0000"+
-		"\u00021\u0001\u0000\u0000\u0000\u00045\u0001\u0000\u0000\u0000\u00067"+
-		"\u0001\u0000\u0000\u0000\b<\u0001\u0000\u0000\u0000\n\u000e\u0005\u0001"+
-		"\u0000\u0000\u000b\u000e\u0003\u0002\u0001\u0000\f\u000e\u0005\u0004\u0000"+
-		"\u0000\r\n\u0001\u0000\u0000\u0000\r\u000b\u0001\u0000\u0000\u0000\r\f"+
-		"\u0001\u0000\u0000\u0000\u000e\u0011\u0001\u0000\u0000\u0000\u000f\r\u0001"+
-		"\u0000\u0000\u0000\u000f\u0010\u0001\u0000\u0000\u0000\u0010\u0012\u0001"+
-		"\u0000\u0000\u0000\u0011\u000f\u0001\u0000\u0000\u0000\u0012\u0013\u0005"+
-		"\u0000\u0000\u0001\u0013\u0001\u0001\u0000\u0000\u0000\u0014\u0015\u0005"+
-		"\u0003\u0000\u0000\u0015\u0019\u0005\u0005\u0000\u0000\u0016\u0018\u0003"+
-		"\u0004\u0002\u0000\u0017\u0016\u0001\u0000\u0000\u0000\u0018\u001b\u0001"+
-		"\u0000\u0000\u0000\u0019\u0017\u0001\u0000\u0000\u0000\u0019\u001a\u0001"+
-		"\u0000\u0000\u0000\u001a\u001c\u0001\u0000\u0000\u0000\u001b\u0019\u0001"+
-		"\u0000\u0000\u0000\u001c!\u0005\b\u0000\u0000\u001d \u0003\u0002\u0001"+
-		"\u0000\u001e \u0005\u0004\u0000\u0000\u001f\u001d\u0001\u0000\u0000\u0000"+
-		"\u001f\u001e\u0001\u0000\u0000\u0000 #\u0001\u0000\u0000\u0000!\u001f"+
-		"\u0001\u0000\u0000\u0000!\"\u0001\u0000\u0000\u0000\"$\u0001\u0000\u0000"+
-		"\u0000#!\u0001\u0000\u0000\u0000$%\u0005\u0002\u0000\u0000%&\u0005\u0005"+
-		"\u0000\u0000&2\u0005\b\u0000\u0000\'(\u0005\u0003\u0000\u0000(,\u0005"+
-		"\u0005\u0000\u0000)+\u0003\u0004\u0002\u0000*)\u0001\u0000\u0000\u0000"+
-		"+.\u0001\u0000\u0000\u0000,*\u0001\u0000\u0000\u0000,-\u0001\u0000\u0000"+
-		"\u0000-/\u0001\u0000\u0000\u0000.,\u0001\u0000\u0000\u0000/0\u0005\u0007"+
-		"\u0000\u000002\u0005\b\u0000\u00001\u0014\u0001\u0000\u0000\u00001\'\u0001"+
-		"\u0000\u0000\u00002\u0003\u0001\u0000\u0000\u000036\u0003\u0006\u0003"+
-		"\u000046\u0003\b\u0004\u000053\u0001\u0000\u0000\u000054\u0001\u0000\u0000"+
-		"\u00006\u0005\u0001\u0000\u0000\u00007:\u0005\n\u0000\u000089\u0005\t"+
-		"\u0000\u00009;\u0005\f\u0000\u0000:8\u0001\u0000\u0000\u0000:;\u0001\u0000"+
-		"\u0000\u0000;\u0007\u0001\u0000\u0000\u0000<?\u0005\u000b\u0000\u0000"+
-		"=>\u0005\t\u0000\u0000>@\u0005\f\u0000\u0000?=\u0001\u0000\u0000\u0000"+
-		"?@\u0001\u0000\u0000\u0000@\t\u0001\u0000\u0000\u0000\n\r\u000f\u0019"+
-		"\u001f!,15:?";
+		"\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001"+
+		"\u0001\u0005\u0001,\b\u0001\n\u0001\f\u0001/\t\u0001\u0001\u0001\u0001"+
+		"\u0001\u0003\u00013\b\u0001\u0001\u0002\u0001\u0002\u0003\u00027\b\u0002"+
+		"\u0001\u0003\u0001\u0003\u0001\u0003\u0003\u0003<\b\u0003\u0001\u0004"+
+		"\u0001\u0004\u0001\u0004\u0003\u0004A\b\u0004\u0001\u0004\u0000\u0000"+
+		"\u0005\u0000\u0002\u0004\u0006\b\u0000\u0000H\u0000\u000f\u0001\u0000"+
+		"\u0000\u0000\u00022\u0001\u0000\u0000\u0000\u00046\u0001\u0000\u0000\u0000"+
+		"\u00068\u0001\u0000\u0000\u0000\b=\u0001\u0000\u0000\u0000\n\u000e\u0005"+
+		"\u0002\u0000\u0000\u000b\u000e\u0003\u0002\u0001\u0000\f\u000e\u0005\u0005"+
+		"\u0000\u0000\r\n\u0001\u0000\u0000\u0000\r\u000b\u0001\u0000\u0000\u0000"+
+		"\r\f\u0001\u0000\u0000\u0000\u000e\u0011\u0001\u0000\u0000\u0000\u000f"+
+		"\r\u0001\u0000\u0000\u0000\u000f\u0010\u0001\u0000\u0000\u0000\u0010\u0012"+
+		"\u0001\u0000\u0000\u0000\u0011\u000f\u0001\u0000\u0000\u0000\u0012\u0013"+
+		"\u0005\u0000\u0000\u0001\u0013\u0001\u0001\u0000\u0000\u0000\u0014\u0015"+
+		"\u0005\u0004\u0000\u0000\u0015\u0019\u0005\u0006\u0000\u0000\u0016\u0018"+
+		"\u0003\u0004\u0002\u0000\u0017\u0016\u0001\u0000\u0000\u0000\u0018\u001b"+
+		"\u0001\u0000\u0000\u0000\u0019\u0017\u0001\u0000\u0000\u0000\u0019\u001a"+
+		"\u0001\u0000\u0000\u0000\u001a\u001c\u0001\u0000\u0000\u0000\u001b\u0019"+
+		"\u0001\u0000\u0000\u0000\u001c!\u0005\t\u0000\u0000\u001d \u0003\u0002"+
+		"\u0001\u0000\u001e \u0005\u0005\u0000\u0000\u001f\u001d\u0001\u0000\u0000"+
+		"\u0000\u001f\u001e\u0001\u0000\u0000\u0000 #\u0001\u0000\u0000\u0000!"+
+		"\u001f\u0001\u0000\u0000\u0000!\"\u0001\u0000\u0000\u0000\"$\u0001\u0000"+
+		"\u0000\u0000#!\u0001\u0000\u0000\u0000$%\u0005\u0003\u0000\u0000%&\u0005"+
+		"\u0006\u0000\u0000&\'\u0005\t\u0000\u0000\'3\u0004\u0001\u0000\u0001("+
+		")\u0005\u0004\u0000\u0000)-\u0005\u0006\u0000\u0000*,\u0003\u0004\u0002"+
+		"\u0000+*\u0001\u0000\u0000\u0000,/\u0001\u0000\u0000\u0000-+\u0001\u0000"+
+		"\u0000\u0000-.\u0001\u0000\u0000\u0000.0\u0001\u0000\u0000\u0000/-\u0001"+
+		"\u0000\u0000\u000001\u0005\b\u0000\u000013\u0005\t\u0000\u00002\u0014"+
+		"\u0001\u0000\u0000\u00002(\u0001\u0000\u0000\u00003\u0003\u0001\u0000"+
+		"\u0000\u000047\u0003\u0006\u0003\u000057\u0003\b\u0004\u000064\u0001\u0000"+
+		"\u0000\u000065\u0001\u0000\u0000\u00007\u0005\u0001\u0000\u0000\u0000"+
+		"8;\u0005\u000b\u0000\u00009:\u0005\n\u0000\u0000:<\u0005\r\u0000\u0000"+
+		";9\u0001\u0000\u0000\u0000;<\u0001\u0000\u0000\u0000<\u0007\u0001\u0000"+
+		"\u0000\u0000=@\u0005\f\u0000\u0000>?\u0005\n\u0000\u0000?A\u0005\r\u0000"+
+		"\u0000@>\u0001\u0000\u0000\u0000@A\u0001\u0000\u0000\u0000A\t\u0001\u0000"+
+		"\u0000\u0000\n\r\u000f\u0019\u001f!-26;@";
 	public static final ATN _ATN =
 		new ATNDeserializer().deserialize(_serializedATN.toCharArray());
 	static {

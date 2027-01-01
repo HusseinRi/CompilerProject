@@ -1,11 +1,6 @@
 
-import org.antlr.v4.runtime.CharStream;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 public class TestFullIntegration {
@@ -25,17 +20,7 @@ public class TestFullIntegration {
                 for (String file : javaFiles) {
 
                         Path path = Path.of(file);
-                        CharStream input = CharStreams.fromPath(path);
-
-                        JavaLexer lexer = new JavaLexer(input);
-                        CommonTokenStream tokens = new CommonTokenStream(lexer);
-
-                        JavaParser parser = new JavaParser(tokens);
-                        JavaParser.CompilationUnitContext tree = parser.compilationUnit();
-
-                        JavaAstBuilderVisitor javaVisitor = new JavaAstBuilderVisitor(tokens);
-
-                        JavaCompilationUnitNode ast = (JavaCompilationUnitNode) javaVisitor.visit(tree);
+                        JavaCompilationUnitNode ast = TestSupport.parseJava(file);
 
                         System.out.println("=== AST: " + file + " ===");
                         AstPrinter.print(ast);
@@ -53,20 +38,10 @@ public class TestFullIntegration {
                                 "input/product-details.html",
                                 "input/products.html");
 
-                HtmlAstBuilderVisitor htmlVisitor = new HtmlAstBuilderVisitor();
-
                 for (String file : htmlFiles) {
 
                         Path path = Path.of(file);
-                        CharStream input = CharStreams.fromPath(path);
-
-                        HTMLLexer lexer = new HTMLLexer(input);
-                        CommonTokenStream tokens = new CommonTokenStream(lexer);
-
-                        HTMLParser parser = new HTMLParser(tokens);
-                        HTMLParser.DocumentContext tree = parser.document();
-
-                        HtmlDocumentNode ast = (HtmlDocumentNode) htmlVisitor.visit(tree);
+                        HtmlDocumentNode ast = TestSupport.parseHtml(file);
 
                         System.out.println("=== AST: " + file + " ===");
                         AstPrinter.print(ast);
@@ -81,16 +56,7 @@ public class TestFullIntegration {
                 // 3. Analyze CSS file and build AST
                 Path cssPath = Path.of("input/style.css");
 
-                CharStream cssInput = CharStreams.fromPath(cssPath);
-                CSSLexer cssLexer = new CSSLexer(cssInput);
-                CommonTokenStream cssTokens = new CommonTokenStream(cssLexer);
-
-                CSSParser cssParser = new CSSParser(cssTokens);
-                CSSParser.StylesheetContext cssTree = cssParser.stylesheet();
-
-                CssAstBuilderVisitor cssVisitor = new CssAstBuilderVisitor();
-
-                CssStylesheetNode cssAst = (CssStylesheetNode) cssVisitor.visit(cssTree);
+                CssStylesheetNode cssAst = TestSupport.parseCss(cssPath.toString());
 
                 System.out.println("=== AST: input/style.css ===");
                 AstPrinter.print(cssAst);
@@ -109,16 +75,17 @@ public class TestFullIntegration {
                 System.out.println("\nTotal symbols: " + table.size());
 
                 // 5. Analyze relationships
-                Set<String> availableTemplates = Set.of(
-                                "add-product.html",
-                                "product-details.html",
-                                "products.html");
+                Set<String> availableTemplates = TestSupport.availableTemplates();
 
                 RelationshipAnalyzer analyzer = new RelationshipAnalyzer();
 
                 List<RelationshipEntry> relationships = analyzer.analyze(table, availableTemplates);
 
                 analyzer.printRelationships();
+                if (relationships.stream().anyMatch(r -> r.getStatus().startsWith("MISSING")
+                                || "METHOD_MISMATCH".equals(r.getStatus()))) {
+                        throw new IllegalStateException("Full integration contains relationship errors");
+                }
         }
 
 }

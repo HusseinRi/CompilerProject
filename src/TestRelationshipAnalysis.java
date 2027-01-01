@@ -21,7 +21,8 @@ public class TestRelationshipAnalysis {
                 "String",
                 "listProducts",
                 List.of("Model model"),
-                List.of("@GetMapping(\"/products\") | View: products | ModelAttrs: [products]")
+                List.of("@GetMapping(\"/products\")"),
+                "{ model.addAttribute(\"products\", products); return \"products\"; }"
         );
 
         JavaTypeDeclNode productController = new JavaTypeDeclNode(

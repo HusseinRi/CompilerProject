@@ -12,10 +12,9 @@ public class RelationshipAnalyzer {
 
     private static final Pattern EXPRESSION_PATTERN = Pattern.compile("\\$\\{([^}]+)}|\\*\\{([^}]+)}");
     private static final Pattern EACH_PATTERN = Pattern
-            .compile("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:,\\s*[A-Za-z_][A-Za-z0-9_]*)?\\s*:\\s*(.+)$");
+            .compile("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:,\\s*([A-Za-z_][A-Za-z0-9_]*))?\\s*:\\s*(.+)$");
     private static final Pattern MAPPING_PATTERN = Pattern.compile(
-            "@(GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|RequestMapping)\\s*(?:\\(\\s*([^)]*)\\))?");
-    private static final Pattern VIEW_NAME_PATTERN = Pattern.compile("return\\s*\"([^\"]+)\"");
+            "@(GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|RequestMapping)\\b\\s*(?:\\(([^)]*)\\))?");
     private static final Pattern CLASS_SELECTOR_PATTERN = Pattern.compile("\\.([A-Za-z_-][A-Za-z0-9_-]*)");
 
     private final List<RelationshipEntry> relationships = new ArrayList<>();
@@ -39,7 +38,7 @@ public class RelationshipAnalyzer {
             path = path.substring(2, path.length() - 1);
         }
         int cut = path.indexOf('(');
-        if (cut >= 0) {
+        if (cut >= 0 && path.substring(cut).contains("=")) {
             path = path.substring(0, cut);
         }
         cut = path.indexOf('?');
@@ -71,8 +70,7 @@ public class RelationshipAnalyzer {
             boolean fullMatch = false;
             String declaredMethods = "";
             for (String[] ep : endpoints) {
-                String regex = ep[1].replaceAll("\\{[^/}]+}", "[^/]+");
-                if (path.matches(regex)) {
+                if (matchesEndpoint(path, ep[1])) {
                     pathFound = true;
                     declaredMethods += (declaredMethods.isEmpty() ? "" : ", ") + ep[0];
                     String epMethod = ep[0].replace("Mapping", "").toUpperCase();
@@ -124,6 +122,122 @@ public class RelationshipAnalyzer {
         return value;
     }
 
+    private boolean matchesEndpoint(String path, String mapping) {
+        Matcher variables = Pattern.compile("\\{[^/}]+}").matcher(mapping);
+        StringBuilder regex = new StringBuilder();
+        int start = 0;
+        while (variables.find()) {
+            regex.append(Pattern.quote(mapping.substring(start, variables.start()))).append("[^/]+");
+            start = variables.end();
+        }
+        regex.append(Pattern.quote(mapping.substring(start)));
+        return path.matches(regex.toString());
+    }
+
+    private String classMappingPath(SymbolEntry method, List<SymbolEntry> types) {
+        for (SymbolEntry type : types) {
+            if ((type.getScope() + "." + type.getName()).equals(method.getScope())) {
+                Matcher mapping = MAPPING_PATTERN.matcher(type.getDetail());
+                if (mapping.find() && "RequestMapping".equals(mapping.group(1))) {
+                    return cleanMappingPath(mapping.group(2));
+                }
+            }
+        }
+        return "";
+    }
+
+    private String combineMappingPaths(String prefix, String path) {
+        if (path.isEmpty()) return prefix.isEmpty() ? "/" : prefix;
+        return (prefix + "/" + path).replaceAll("/+", "/");
+    }
+
+    private boolean isControllerMethod(SymbolEntry method, List<SymbolEntry> types) {
+        return types.stream().anyMatch(type -> (type.getScope() + "." + type.getName()).equals(method.getScope())
+                && Pattern.compile("@(?:[\\w$]+\\.)*Controller\\b").matcher(type.getDetail()).find());
+    }
+
+    private String canonicalAttribute(String name) {
+        return name.startsWith("data-th-") ? "th:" + name.substring(8) : name;
+    }
+
+    private boolean inElementScope(SymbolEntry declaration, SymbolEntry use) {
+        return java.util.Objects.equals(declaration.getFileName(), use.getFileName())
+                && (use.getScope().equals(declaration.getScope())
+                    || use.getScope().startsWith(declaration.getScope() + "."));
+    }
+
+    private Map<String, String> loopBindings(SymbolTable table, SymbolEntry use) {
+        Map<String, String> bindings = new LinkedHashMap<>();
+        for (SymbolEntry attr : table.getByKind("ThymeleafAttribute")) {
+            if (!"th:each".equals(canonicalAttribute(attr.getName())) || !inElementScope(attr, use)) continue;
+            Matcher each = EACH_PATTERN.matcher(removeSurroundingQuotes(attr.getDataType()));
+            if (each.matches()) {
+                String collection = stripExpressionWrappers(each.group(3));
+                String root = collection.matches("[A-Za-z_$][\\w$]*") ? collection : "__unverified_collection__";
+                bindings.put(each.group(1), bindings.getOrDefault(root, root));
+                if (each.group(2) != null) bindings.put(each.group(2), "__iteration_status__");
+            }
+        }
+        return bindings;
+    }
+
+    private String formObject(SymbolTable table, SymbolEntry use) {
+        String object = null;
+        for (SymbolEntry attr : table.getByKind("ThymeleafAttribute")) {
+            if ("th:object".equals(canonicalAttribute(attr.getName())) && inElementScope(attr, use)) {
+                String expression = stripExpressionWrappers(removeSurroundingQuotes(attr.getDataType()));
+                object = expression.matches("[A-Za-z_$][\\w$]*") ? expression : "__unverified_object__";
+            }
+        }
+        return object;
+    }
+
+    private String bindingStatus(String root, Map<String, List<SymbolEntry>> providers, Map<String, String> loops) {
+        String source = loops.getOrDefault(root, root);
+        if ("__iteration_status__".equals(source)) return "MATCHED";
+        if (source.startsWith("__unverified_")) return "UNVERIFIED_MODEL";
+        if (providers.containsKey(source)) return providers.get(source).isEmpty() ? "UNVERIFIED_MODEL" : "MATCHED";
+        return noControllerInfo(providers) ? "UNVERIFIED_MODEL" : "MISSING_MODEL_ATTR";
+    }
+
+    private void addModelFields(String name, String detail, SymbolTable table, Map<String, Set<String>> result) {
+        String variable = name;
+        String type = "";
+        List<? extends org.antlr.v4.runtime.Token> tokens = bodyTokens(detail);
+        for (int i = 0; i + 5 < tokens.size(); i++) {
+            if ("addAttribute".equals(tokens.get(i).getText())
+                    && tokens.get(i + 2).getType() == JavaLexer.STRING_LITERAL
+                    && name.equals(removeSurroundingQuotes(tokens.get(i + 2).getText()))) {
+                if (tokens.get(i + 4).getType() == JavaLexer.NEW) type = tokens.get(i + 5).getText();
+                else if (tokens.get(i + 4).getType() == JavaLexer.IDENTIFIER) variable = tokens.get(i + 4).getText();
+                else return;
+                break;
+            }
+        }
+        if (type.isEmpty()) {
+            Matcher declared = Pattern.compile("\\b([\\w.]+(?:<\\w+>)?)\\s+" + Pattern.quote(variable)
+                    + "\\s*(?=[=,;)\\]])").matcher(detail);
+            if (!declared.find()) return;
+            type = declared.group(1);
+        }
+        boolean list = type.startsWith("List<");
+        if (list) type = type.substring(5, type.length() - 1);
+        for (SymbolEntry declaration : table.getAllSymbols()) {
+            if (declaration.getKind().startsWith("TypeDeclaration") && declaration.getName().equals(type)) {
+                Set<String> fields = new LinkedHashSet<>();
+                for (SymbolEntry member : table.getByScope(declaration.getScope() + "." + type)) {
+                    if ("Field".equals(member.getKind())) fields.add(member.getName());
+                }
+                result.put(name + (list ? "[]" : ""), fields);
+            }
+        }
+    }
+
+    private String methodBody(String detail) {
+        int body = detail.indexOf(" | Body: ");
+        return body < 0 ? "" : detail.substring(body + " | Body: ".length());
+    }
+
     public List<RelationshipEntry> analyze(
             SymbolTable symbolTable,
             Set<String> availableTemplates,
@@ -150,8 +264,6 @@ public class RelationshipAnalyzer {
             }
         }
 
-        Map<String, Set<String>> mergedModelFields = buildMergedModelFields(symbolTable, modelFieldsByType);
-
         List<SymbolEntry> methods = symbolTable.getByKind("Method");
         List<SymbolEntry> fields = symbolTable.getByKind("Field");
         List<SymbolEntry> types = new ArrayList<>();
@@ -163,33 +275,62 @@ public class RelationshipAnalyzer {
                 types.add(entry);
             } else if ("CssRule".equalsIgnoreCase(kind)) {
                 extractCssClassSelectors(entry.getName(), cssClassSelectors);
-                extractCssClassSelectors(entry.getDataType(), cssClassSelectors);
-                extractCssClassSelectors(entry.getDetail(), cssClassSelectors);
             }
         }
 
-        Map<String, List<SymbolEntry>> providedModelVars = new LinkedHashMap<>();
         // المتغيرات التي تمررها كل دالة إلى القالب الذي ترجعه (لكل قالب على حدة)
         Map<String, Map<String, List<SymbolEntry>>> templateModelVars = new LinkedHashMap<>();
         // نقاط النهاية المعلنة في الـ Controller: {HTTP method, path}
         List<String[]> endpoints = new ArrayList<>();
+        Map<String, Map<String, Set<String>>> templateFields = new LinkedHashMap<>();
 
         for (SymbolEntry method : methods) {
+            if (!isControllerMethod(method, types)) continue;
             String detail = method.getDetail() != null ? method.getDetail() : "";
-            Matcher mappingMatcher = MAPPING_PATTERN.matcher(detail);
+            String header = detail.split(" \\| Body: ", 2)[0];
+            Matcher mappingMatcher = MAPPING_PATTERN.matcher(header);
             String httpMethod = null;
             String endpointPath = null;
 
             if (mappingMatcher.find()) {
-                httpMethod = mappingMatcher.group(1);
                 String rawPath = mappingMatcher.group(2);
-                endpointPath = cleanMappingPath(rawPath);
+                httpMethod = mappingMatcher.group(1);
+                endpointPath = combineMappingPaths(classMappingPath(method, types), cleanMappingPath(rawPath));
                 endpoints.add(new String[] { httpMethod, endpointPath });
             }
 
-            String viewName = extractViewName(detail);
+            List<String> viewNames = extractViewNames(detail);
+            List<String> modelNames = extractModelAttributeNames(detail);
+            for (String name : extractAnnotatedModelAttributeNames(header)) {
+                if (!modelNames.contains(name)) modelNames.add(name);
+            }
+            // A view can be returned from more than one handler: only guaranteed variables survive.
+            for (String view : viewNames) {
+                if (view.startsWith("redirect:")) continue;
+                String key = normalizeTemplateName(view);
+                Map<String, List<SymbolEntry>> methodVars = new LinkedHashMap<>();
+                Map<String, Set<String>> methodFields = new LinkedHashMap<>();
+                for (String name : modelNames) {
+                    methodVars.put(name, new ArrayList<>(List.of(method)));
+                    addModelFields(name, detail, symbolTable, methodFields);
+                }
+                if (!templateModelVars.containsKey(key)) {
+                    templateModelVars.put(key, methodVars);
+                    templateFields.put(key, methodFields);
+                } else {
+                    Map<String, List<SymbolEntry>> known = templateModelVars.get(key);
+                    known.keySet().retainAll(methodVars.keySet());
+                    for (String name : known.keySet()) {
+                        known.get(name).add(method);
+                    }
+                    Map<String, Set<String>> knownFields = templateFields.get(key);
+                    knownFields.entrySet().removeIf(e -> !e.getValue().equals(methodFields.get(e.getKey())));
+                }
+            }
 
-            if (endpointPath != null || viewName != null) {
+            // No literal return still deserves an explicit UNVERIFIED_VIEW for a mapped method.
+            for (String viewName : viewNames.isEmpty() ? java.util.Arrays.asList((String) null) : viewNames) {
+                if (endpointPath == null && viewName == null) continue;
                 String source = method.getScope() + "." + method.getName() + "()";
 
                 boolean isRedirect = viewName != null
@@ -211,7 +352,7 @@ public class RelationshipAnalyzer {
                     status = "DECLARED";
                 } else if (viewName == null || viewName.isBlank()) {
                     status = "UNVERIFIED_VIEW";
-                } else if (normalizedTemplates.isEmpty()) {
+                } else if (normalizedTemplates.isEmpty() && availableTemplates == null) {
                     status = "UNVERIFIED_VIEW";
                 } else if (normalizedTemplates.contains(normalizeTemplateName(viewName))) {
                     status = "MATCHED";
@@ -237,17 +378,7 @@ public class RelationshipAnalyzer {
                         info));
             }
 
-            if (viewName != null && !viewName.isBlank() && !viewName.startsWith("redirect:")) {
-                // سجّل أن هذا القالب تُرجعه دالة ما، حتى لو لم تمرر أي متغير
-                templateModelVars.computeIfAbsent(normalizeTemplateName(viewName), k -> new LinkedHashMap<>());
-            }
-
-            for (String varName : extractModelAttributeNames(detail)) {
-                providedModelVars.computeIfAbsent(varName, ignored -> new ArrayList<>()).add(method);
-                if (viewName != null && !viewName.isBlank() && !viewName.startsWith("redirect:")) {
-                    templateModelVars.get(normalizeTemplateName(viewName))
-                            .computeIfAbsent(varName, ignored -> new ArrayList<>()).add(method);
-                }
+            for (String varName : modelNames) {
                 relationships.add(new RelationshipEntry(
                         method.getScope() + "." + method.getName() + "()",
                         "${" + varName + "}",
@@ -286,10 +417,9 @@ public class RelationshipAnalyzer {
             }
         }
 
-        Map<String, String> loopItemToCollection = new LinkedHashMap<>();
-        String activeFormObject = null;
         String lastFile = null;
-        Map<String, List<SymbolEntry>> scopedVars = providedModelVars;
+        Map<String, List<SymbolEntry>> scopedVars = Collections.emptyMap();
+        Map<String, Set<String>> mergedModelFields = Collections.emptyMap();
 
         for (SymbolEntry entry : symbolTable.getAllSymbols()) {
             String kind = entry.getKind() != null ? entry.getKind() : "";
@@ -298,17 +428,25 @@ public class RelationshipAnalyzer {
             // القالب فقط
             if (!java.util.Objects.equals(lastFile, entry.getFileName())) {
                 lastFile = entry.getFileName();
-                loopItemToCollection.clear();
-                activeFormObject = null;
                 String key = lastFile == null ? "" : normalizeTemplateName(lastFile);
-                // قالب تُرجعه دالة في Controller => نستخدم متغيراته فقط. غير ذلك => السلوك
-                // القديم (كل المتغيرات)
-                scopedVars = templateModelVars.containsKey(key) ? templateModelVars.get(key) : providedModelVars;
+                // لا نعير متغيرات Controller لقالب لا تربطه به علاقة.
+                scopedVars = templateModelVars.getOrDefault(key, Collections.emptyMap());
                 currentTemplateMapped = templateModelVars.containsKey(key);
+                mergedModelFields = new LinkedHashMap<>(templateFields.getOrDefault(key, Collections.emptyMap()));
+                if (modelFieldsByType != null) {
+                    for (Map.Entry<String, Set<String>> model : modelFieldsByType.entrySet()) {
+                        mergedModelFields.put(model.getKey(), model.getValue());
+                        mergedModelFields.put(model.getKey() + "[]", model.getValue());
+                    }
+                }
             }
 
+            // Derive bindings from the current element and its ancestors, never from preceding siblings.
+            Map<String, String> loopItemToCollection = loopBindings(symbolTable, entry);
+            String activeFormObject = formObject(symbolTable, entry);
+
             if ("ThymeleafAttribute".equalsIgnoreCase(kind)) {
-                String attrName = entry.getName();
+                String attrName = canonicalAttribute(entry.getName());
                 String attrValue = entry.getDataType() != null ? entry.getDataType() : "";
                 attrValue = removeSurroundingQuotes(attrValue);
                 if ("th:action".equalsIgnoreCase(attrName)) {
@@ -317,15 +455,12 @@ public class RelationshipAnalyzer {
                     Matcher eachMatcher = EACH_PATTERN.matcher(attrValue);
                     if (eachMatcher.find()) {
                         String itemVar = eachMatcher.group(1).trim();
-                        String rawCollectionExpr = eachMatcher.group(2).trim();
+                        String rawCollectionExpr = eachMatcher.group(3).trim();
                         String collectionRoot = extractRootIdentifier(stripExpressionWrappers(rawCollectionExpr));
 
                         if (collectionRoot != null && !collectionRoot.isBlank()) {
-                            loopItemToCollection.put(itemVar, collectionRoot);
-                            boolean provided = scopedVars.containsKey(collectionRoot);
-                            String status = noControllerInfo(scopedVars)
-                                    ? "UNVERIFIED_MODEL"
-                                    : (provided ? "MATCHED" : "MISSING_MODEL_ATTR");
+                            String status = stripExpressionWrappers(rawCollectionExpr).matches("[A-Za-z_$][\\w$]*")
+                                    ? bindingStatus(collectionRoot, scopedVars, loopItemToCollection) : "UNVERIFIED_MODEL";
 
                             relationships.add(new RelationshipEntry(
                                     entry.getFileName() + " [" + entry.getScope() + "]",
@@ -341,11 +476,10 @@ public class RelationshipAnalyzer {
                 } else if ("th:object".equalsIgnoreCase(attrName)) {
                     String objRoot = extractRootIdentifier(stripExpressionWrappers(attrValue));
                     if (objRoot != null && !objRoot.isBlank()) {
-                        activeFormObject = objRoot;
-                        boolean provided = scopedVars.containsKey(objRoot);
-                        String status = noControllerInfo(scopedVars)
-                                ? "UNVERIFIED_MODEL"
-                                : (provided ? "MATCHED" : "MISSING_MODEL_ATTR");
+                        boolean simpleObject = stripExpressionWrappers(attrValue).matches("[A-Za-z_$][\\w$]*");
+                        activeFormObject = simpleObject ? objRoot : "__unverified_object__";
+                        String status = simpleObject ? bindingStatus(objRoot, scopedVars, loopItemToCollection)
+                                : "UNVERIFIED_MODEL";
 
                         relationships.add(new RelationshipEntry(
                                 entry.getFileName() + " [" + entry.getScope() + "]",
@@ -360,11 +494,13 @@ public class RelationshipAnalyzer {
                     String fieldExpr = stripExpressionWrappers(attrValue);
                     String fieldName = extractRootIdentifier(fieldExpr);
                     if (fieldName != null && !fieldName.isBlank()) {
-                        String owner = activeFormObject != null ? activeFormObject : "product";
-                        Set<String> allowedFields = findProductFields(mergedModelFields, owner, fieldName);
+                        String owner = activeFormObject != null ? activeFormObject : "UNKNOWN_OBJECT";
+                        String modelSource = loopItemToCollection.getOrDefault(owner, owner);
+                        Set<String> allowedFields = findProductFields(mergedModelFields,
+                                modelSource + (loopItemToCollection.containsKey(owner) ? "[]" : ""), modelSource);
                         String status;
                         String info;
-                        if (allowedFields != null) {
+                        if (allowedFields != null && fieldExpr.matches("[A-Za-z_$][\\w$]*")) {
                             boolean exists = allowedFields.contains(fieldName);
                             status = exists ? "MATCHED" : "MISSING_PRODUCT_FIELD";
                             info = exists
@@ -410,7 +546,7 @@ public class RelationshipAnalyzer {
 
                 if ("HtmlAttribute".equalsIgnoreCase(kind) && "class".equalsIgnoreCase(entry.getName())
                         && !cssClassSelectors.isEmpty()) {
-                    String classAttrVal = entry.getDataType() != null ? entry.getDataType() : "";
+                    String classAttrVal = removeSurroundingQuotes(entry.getDataType());
                     for (String cls : classAttrVal.trim().split("\\s+")) {
                         if (cls.isBlank()) {
                             continue;
@@ -439,47 +575,6 @@ public class RelationshipAnalyzer {
             Set<String> availableTemplates) {
 
         return analyze(symbolTable, availableTemplates, null);
-    }
-
-    private Map<String, Set<String>> buildMergedModelFields(
-            SymbolTable symbolTable,
-            Map<String, Set<String>> providedMap) {
-        Map<String, Set<String>> merged = new LinkedHashMap<>();
-        if (providedMap != null) {
-            for (Map.Entry<String, Set<String>> e : providedMap.entrySet()) {
-                if (e.getValue() != null) {
-                    merged.put(e.getKey(), new LinkedHashSet<>(e.getValue()));
-                }
-            }
-        }
-
-        Map<String, Set<String>> fieldsByClassScope = new LinkedHashMap<>();
-        for (SymbolEntry entry : symbolTable.getAllSymbols()) {
-            if ("Field".equalsIgnoreCase(entry.getKind())) {
-                String scope = entry.getScope() != null ? entry.getScope() : "";
-                String simpleClassName = scope.contains(".")
-                        ? scope.substring(scope.lastIndexOf('.') + 1)
-                        : scope;
-                if (isProductRelatedName(simpleClassName) || isProductRelatedName(scope)) {
-                    fieldsByClassScope.computeIfAbsent(simpleClassName, ignored -> new LinkedHashSet<>())
-                            .add(entry.getName());
-                }
-            }
-        }
-
-        for (Map.Entry<String, Set<String>> clsEntry : fieldsByClassScope.entrySet()) {
-            String clsName = clsEntry.getKey();
-            Set<String> clsFields = clsEntry.getValue();
-            String lowerSingular = clsName.toLowerCase();
-            String lowerPlural = lowerSingular.endsWith("s") ? lowerSingular : lowerSingular + "s";
-
-            merged.computeIfAbsent(clsName, ignored -> new LinkedHashSet<>()).addAll(clsFields);
-            merged.computeIfAbsent(lowerSingular, ignored -> new LinkedHashSet<>()).addAll(clsFields);
-            merged.computeIfAbsent(lowerPlural, ignored -> new LinkedHashSet<>()).addAll(clsFields);
-            merged.computeIfAbsent("prod", ignored -> new LinkedHashSet<>()).addAll(clsFields);
-        }
-
-        return merged;
     }
 
     private void extractCssClassSelectors(String raw, Set<String> outClasses) {
@@ -513,19 +608,37 @@ public class RelationshipAnalyzer {
             }
 
             String cleanExpr = rawExpr.trim();
-            String pathOnly = cleanExpr.split("[?+\\-*/(]")[0].trim();
-            String[] parts = pathOnly.split("\\.");
+            if (cleanExpr.matches("true|false|null|[+-]?[0-9]+(?:\\.[0-9]+)?|'[^']*'|\"[^\"]*\"")) {
+                relationships.add(new RelationshipEntry(contextLabel, cleanExpr, "LITERAL_EXPRESSION",
+                        symbol.getFileName(), symbol.getLineNumber(), "DECLARED", "Literal value"));
+                continue;
+            }
+            if (isSelectionExpr && activeFormObject == null) {
+                relationships.add(new RelationshipEntry(contextLabel, cleanExpr, "SELECTION_EXPRESSION",
+                        symbol.getFileName(), symbol.getLineNumber(), "MISSING_SELECTION_OBJECT",
+                        "Selection expression requires an enclosing th:object"));
+                continue;
+            }
+            if (!cleanExpr.matches("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*")) {
+                relationships.add(new RelationshipEntry(contextLabel, cleanExpr, "TEMPLATE_EXPRESSION",
+                        symbol.getFileName(), symbol.getLineNumber(), "UNVERIFIED_EXPRESSION",
+                        "Compound expressions are outside the supported simple-property checks"));
+                continue;
+            }
+            String[] parts = cleanExpr.split("\\.");
             if (parts.length == 0 || parts[0].isBlank()) {
                 continue;
             }
 
             if (isSelectionExpr && activeFormObject != null && !activeFormObject.isBlank()) {
                 String propName = parts[0].trim();
-                Set<String> allowedFields = findProductFields(modelFieldsByType, activeFormObject, propName);
+                String modelSource = loopItemToCollection.getOrDefault(activeFormObject, activeFormObject);
+                Set<String> allowedFields = findProductFields(modelFieldsByType,
+                        modelSource + (loopItemToCollection.containsKey(activeFormObject) ? "[]" : ""), modelSource);
                 String fieldStatus = "UNVERIFIED_MODEL";
                 String fieldInfo = "Selection property '*{" + cleanExpr + "}' on active object '" + activeFormObject
                         + "'";
-                if (allowedFields != null) {
+                if (allowedFields != null && parts.length == 1) {
                     boolean exists = allowedFields.contains(propName);
                     fieldStatus = exists ? "MATCHED" : "MISSING_PRODUCT_FIELD";
                     fieldInfo = exists
@@ -548,18 +661,7 @@ public class RelationshipAnalyzer {
             String rootVar = parts[0].trim();
             String mappedSource = loopItemToCollection.getOrDefault(rootVar, rootVar);
 
-            boolean isKnownFromController = providedModelVars.containsKey(rootVar)
-                    || providedModelVars.containsKey(mappedSource)
-                    || loopItemToCollection.containsKey(rootVar);
-
-            String status;
-            if (isKnownFromController) {
-                status = "MATCHED";
-            } else if (noControllerInfo(providedModelVars)) {
-                status = "UNVERIFIED_MODEL";
-            } else {
-                status = "MISSING_MODEL_ATTR";
-            }
+            String status = bindingStatus(rootVar, providedModelVars, loopItemToCollection);
 
             String relationType = isProductRelatedName(mappedSource) || isProductRelatedName(rootVar)
                     ? "PRODUCT_VAR_BINDING"
@@ -579,10 +681,11 @@ public class RelationshipAnalyzer {
                     status,
                     detail));
 
-            if (parts.length >= 2 && modelFieldsByType != null && !modelFieldsByType.isEmpty()) {
+            if (parts.length >= 2 && !"__iteration_status__".equals(mappedSource)) {
                 String fieldName = parts[1].trim();
-                Set<String> allowedProductFields = findProductFields(modelFieldsByType, mappedSource, rootVar);
-                if (allowedProductFields != null) {
+                Set<String> allowedProductFields = findProductFields(modelFieldsByType,
+                        mappedSource + (loopItemToCollection.containsKey(rootVar) ? "[]" : ""), mappedSource);
+                if (allowedProductFields != null && parts.length == 2 && "MATCHED".equals(status)) {
                     boolean fieldExists = allowedProductFields.contains(fieldName);
                     relationships.add(new RelationshipEntry(
                             "${" + rootVar + "." + fieldName + "}",
@@ -595,6 +698,11 @@ public class RelationshipAnalyzer {
                                     ? "Property '" + fieldName + "' exists on product model"
                                     : "Property '" + fieldName + "' was NOT found in declared product fields "
                                             + allowedProductFields));
+                } else {
+                    relationships.add(new RelationshipEntry(
+                            "${" + cleanExpr + "}", "Field:" + fieldName, "PRODUCT_FIELD_ACCESS",
+                            symbol.getFileName(), symbol.getLineNumber(), "UNVERIFIED_MODEL",
+                            "Insufficient type information for '" + mappedSource + "'"));
                 }
             }
         }
@@ -608,15 +716,6 @@ public class RelationshipAnalyzer {
         if (modelFieldsByType.containsKey(mappedSource)) {
             return modelFieldsByType.get(mappedSource);
         }
-        if (modelFieldsByType.containsKey(rootVar)) {
-            return modelFieldsByType.get(rootVar);
-        }
-        for (Map.Entry<String, Set<String>> entry : modelFieldsByType.entrySet()) {
-            if (isProductRelatedName(entry.getKey())
-                    && (isProductRelatedName(mappedSource) || isProductRelatedName(rootVar))) {
-                return entry.getValue();
-            }
-        }
         return null;
     }
 
@@ -627,33 +726,13 @@ public class RelationshipAnalyzer {
             return names;
         }
 
-        Pattern listPattern = Pattern.compile(
-                "ModelAttrs?:\\s*\\[([^]]+)]",
-                Pattern.CASE_INSENSITIVE);
-
-        Matcher listMatcher = listPattern.matcher(detail);
-
-        while (listMatcher.find()) {
-            for (String item : listMatcher.group(1).split(",")) {
-                String cleaned = item.trim().replace("\"", "");
-
-                if (!cleaned.isBlank() && !names.contains(cleaned)) {
-                    names.add(cleaned);
-                }
-            }
-        }
-
-        Pattern addAttrPattern = Pattern.compile(
-                "addAttribute\\s*\\(\\s*\"([^\"]+)\"",
-                Pattern.CASE_INSENSITIVE);
-
-        Matcher addAttrMatcher = addAttrPattern.matcher(detail);
-
-        while (addAttrMatcher.find()) {
-            String cleaned = addAttrMatcher.group(1).trim();
-
-            if (!cleaned.isBlank() && !names.contains(cleaned)) {
-                names.add(cleaned);
+        List<? extends org.antlr.v4.runtime.Token> tokens = bodyTokens(detail);
+        for (int i = 0; i + 2 < tokens.size(); i++) {
+            if ("addAttribute".equals(tokens.get(i).getText())
+                    && tokens.get(i + 1).getType() == JavaLexer.LPAREN
+                    && tokens.get(i + 2).getType() == JavaLexer.STRING_LITERAL) {
+                String cleaned = removeSurroundingQuotes(tokens.get(i + 2).getText());
+                if (!cleaned.isBlank() && !names.contains(cleaned)) names.add(cleaned);
             }
         }
 
@@ -684,35 +763,37 @@ public class RelationshipAnalyzer {
         return names;
     }
 
-    private String extractViewName(String detail) {
-        if (detail == null || detail.isBlank()) {
-            return null;
+    private List<? extends org.antlr.v4.runtime.Token> bodyTokens(String detail) {
+        return javaTokens(methodBody(detail));
+    }
+
+    private List<? extends org.antlr.v4.runtime.Token> javaTokens(String source) {
+        JavaLexer lexer = new JavaLexer(org.antlr.v4.runtime.CharStreams.fromString(source));
+        lexer.removeErrorListeners();
+        return lexer.getAllTokens();
+    }
+
+    private List<String> extractViewNames(String detail) {
+        Set<String> names = new LinkedHashSet<>();
+        List<? extends org.antlr.v4.runtime.Token> tokens = bodyTokens(detail);
+        for (int i = 0; i + 2 < tokens.size(); i++) {
+            if (tokens.get(i).getType() == JavaLexer.RETURN
+                    && tokens.get(i + 1).getType() == JavaLexer.STRING_LITERAL
+                    && tokens.get(i + 2).getType() == JavaLexer.SEMICOLON) {
+                names.add(removeSurroundingQuotes(tokens.get(i + 1).getText()));
+            }
         }
-        Matcher matcher = VIEW_NAME_PATTERN.matcher(detail);
-        if (matcher.find()) {
-            return matcher.group(1).trim();
-        }
-        return null;
+        return new ArrayList<>(names);
     }
 
     private String cleanMappingPath(String rawPath) {
         if (rawPath == null || rawPath.isBlank()) {
-            return "/";
+            return "";
         }
-        String cleaned = rawPath.trim();
-        if (cleaned.startsWith("value") || cleaned.startsWith("path")) {
-            int eqIdx = cleaned.indexOf('=');
-            if (eqIdx >= 0) {
-                cleaned = cleaned.substring(eqIdx + 1).trim();
-            }
-        }
-        cleaned = cleaned.replace("\"", "").trim();
-        if (cleaned.startsWith("{") && cleaned.endsWith("}")) {
-            cleaned = cleaned.substring(1, cleaned.length() - 1).trim();
-        }
-        if (cleaned.isBlank()) {
-            return "/";
-        }
+        Matcher path = Pattern.compile("(?:^|,)\\s*(?:(?:value|path)\\s*=\\s*)?\"([^\"]*)\"").matcher(rawPath);
+        if (!path.find()) return "";
+        String cleaned = path.group(1);
+        if (cleaned.isEmpty()) return "";
         return cleaned.startsWith("/") ? cleaned : "/" + cleaned;
     }
 

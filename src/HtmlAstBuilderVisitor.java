@@ -38,7 +38,7 @@ public class HtmlAstBuilderVisitor extends HTMLParserBaseVisitor<HtmlAstNode> {
                     String text = term.getText().trim();
 
                     if (!text.isEmpty()) {
-                        int textLine = term.getSymbol().getLine();
+                        int textLine = textLine(term);
 
                         children.add(new HtmlTextNode(textLine, text));
                     }
@@ -76,11 +76,8 @@ public class HtmlAstBuilderVisitor extends HTMLParserBaseVisitor<HtmlAstNode> {
             } else if (child instanceof TerminalNode term) {
                 int tokenType = term.getSymbol().getType();
                 String text = term.getText().trim();
-                if (!text.isBlank() && tokenType != HTMLLexer.TAG_OPEN
-                        && tokenType != HTMLLexer.TAG_CLOSE
-                        && tokenType != HTMLLexer.TAG_NAME
-                        && tokenType != HTMLLexer.DOCTYPE && !isTopLevel) {
-                    int tLine = term.getSymbol().getLine() > 0 ? term.getSymbol().getLine() : defaultLine;
+                if (!text.isBlank() && tokenType == HTMLLexer.TEXT) {
+                    int tLine = textLine(term);
                     children.add(new HtmlTextNode(tLine, text));
                 }
 
@@ -91,6 +88,14 @@ public class HtmlAstBuilderVisitor extends HTMLParserBaseVisitor<HtmlAstNode> {
                 collectNodes(child, children, nextLine, isTopLevel);
             }
         }
+    }
+
+    private int textLine(TerminalNode term) {
+        String raw = term.getText();
+        int leading = raw.indexOf(raw.trim());
+        int line = term.getSymbol().getLine();
+        for (int i = 0; i < leading; i++) if (raw.charAt(i) == '\n') line++;
+        return line;
     }
 
     private HtmlAttributeNode parseAttribute(ParseTree attrTree, int defaultLine) {

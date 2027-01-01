@@ -1,5 +1,6 @@
 import java.util.ArrayList;
 import java.util.List;
+import org.antlr.v4.runtime.misc.Interval;
 
 public class CssAstBuilderVisitor extends CSSParserBaseVisitor<CssAstNode> {
 
@@ -22,7 +23,10 @@ public class CssAstBuilderVisitor extends CSSParserBaseVisitor<CssAstNode> {
         List<String> selectors = new ArrayList<>();
         if (ctx.selectorList() != null) {
             for (CSSParser.SelectorContext selCtx : ctx.selectorList().selector()) {
-                selectors.add(selCtx.getText().trim());
+                // getText() on the parse tree loses skipped whitespace: div p != divp.
+                String selector = selCtx.getStart().getInputStream().getText(Interval.of(
+                        selCtx.getStart().getStartIndex(), selCtx.getStop().getStopIndex()));
+                selectors.add(selector.replaceAll("(?s)/\\*.*?\\*/", "").trim());
             }
         }
 

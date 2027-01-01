@@ -7,7 +7,7 @@ public class ProductController {
         this.productService = productService;
     }
 
-    @PostMapping("/products")
+    @PostMapping("/products/add")
     public String addProduct(@ModelAttribute("product") Product product, Model model) {
         productService.save(product);
         model.addAttribute("product", product);

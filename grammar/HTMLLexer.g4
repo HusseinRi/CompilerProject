@@ -2,7 +2,9 @@ lexer grammar HTMLLexer;
 
 // Default mode: outside tags
 
-DOCTYPE: '<!' ~[>]* '>';
+HTML_COMMENT: '<!--' .*? '-->' -> skip;
+
+DOCTYPE: '<!' [dD][oO][cC][tT][yY][pP][eE] ~[>]* '>';
 
 TAG_END_OPEN: '</' -> pushMode(TAG_NAME_MODE);
 

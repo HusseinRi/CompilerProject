@@ -8,7 +8,8 @@ options {
 stylesheet: rule* EOF;
 
 // A CSS rule consists of selectors and declarations
-rule: selectorList LBRACE declaration* RBRACE;
+// Only the final declaration may omit its semicolon.
+rule: selectorList LBRACE (declaration SEMICOLON)* declaration? RBRACE;
 
 // One or more selectors separated by commas
 selectorList: selector (COMMA selector)*;
@@ -27,7 +28,7 @@ selectorPart:
 	| LBRACKET IDENTIFIER (EQUALS IDENTIFIER)? RBRACKET;
 
 // Property and value
-declaration: IDENTIFIER COLON valueList IMPORTANT? SEMICOLON?;
+declaration: IDENTIFIER COLON valueList IMPORTANT?;
 
 // One or more values
 valueList: value+;
